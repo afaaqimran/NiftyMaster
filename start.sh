@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "Starting Nifty OI Tracker..."
+echo "Starting NiftyMaster..."
 
 # Check if Node.js is installed
 if ! command -v node &> /dev/null; then
@@ -21,6 +21,6 @@ if [ ! -d "node_modules" ]; then
 fi
 
 # Start the application
-echo "Starting server on port 3003..."
-echo "Access the application at: http://65.20.82.55:3003"
+echo "Starting server on port 3005..."
+echo "Access the application at: http://65.20.82.55:3005"
 node server.js

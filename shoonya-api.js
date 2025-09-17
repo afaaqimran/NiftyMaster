@@ -1,90 +1,238 @@
-const WebSocket = require('ws');
 const axios = require('axios');
 const crypto = require('crypto');
+const sha256 = require('sha256');
 
 class ShoonyaAPI {
     constructor() {
-        this.baseUrl = 'https://api.shoonya.com/NorenWClientTP/';
-        this.ws = null;
+        this.baseUrl = 'https://api.shoonya.com/NorenWClientTP';
         this.sessionToken = null;
         this.userId = null;
-        this.callbacks = {};
+        this.websocket = null;
+        this.subscriptions = new Map();
     }
 
-    // Generate SHA-256 hash
-    generateHash(password) {
-        return crypto.createHash('sha256').update(password).digest('hex');
-    }
-
-    // Login to Shoonya API
-    async login(userId, password, twoFA, vendor_code, api_secret, imei) {
+    async login(username, password, apiKey, apiSecret, totp) {
         try {
-            const hashedPassword = this.generateHash(password);
-            const appKey = this.generateHash(`${userId}|${api_secret}`);
+            // Validate required parameters
+            if (!username || !password || !apiKey || !apiSecret || !totp) {
+                return { 
+                    success: false, 
+                    message: 'Missing required parameters: username, password, apiKey, apiSecret, and TOTP are all required' 
+                };
+            }
 
+            // Validate TOTP format (should be 6 digits)
+            if (!/^\d{6}$/.test(totp)) {
+                return { 
+                    success: false, 
+                    message: 'TOTP must be exactly 6 digits' 
+                };
+            }
+
+            // Generate app key hash using the correct official method
+            // Official format: sha256(userid + "|" + api_secret)
+            const u_app_key = `${username}|${apiSecret}`;
+            const appKeyHash = sha256(u_app_key);
+            
+            // Prepare login data - using official Shoonya API format
             const loginData = {
-                uid: userId,
-                pwd: hashedPassword,
-                factor2: twoFA,
-                vc: vendor_code,
-                appkey: appKey,
-                imei: imei,
-                source: 'API'
+                source: 'API',
+                apkversion: 'js:1.0.0',  // Official format
+                uid: username,
+                pwd: sha256(password),
+                factor2: totp,
+                vc: apiKey,  // vendor_code
+                appkey: appKeyHash,
+                imei: 'abc1234'
             };
 
-            const response = await axios.post(`${this.baseUrl}QuickAuth`, loginData);
-            
-            if (response.data.stat === 'Ok') {
+            console.log('Login attempt for user:', username);
+            console.log('Request URL:', `${this.baseUrl}/QuickAuth`);
+
+            // Create the JSON string
+            const jDataString = JSON.stringify(loginData);
+            console.log('Login data:', loginData);
+            console.log('jData string length:', jDataString.length);
+
+            // Validate that the JSON is properly formed
+            try {
+                JSON.parse(jDataString);
+                console.log('✓ JSON validation passed');
+            } catch (jsonError) {
+                console.error('✗ JSON validation failed:', jsonError.message);
+                return { success: false, message: 'Invalid JSON format in request data' };
+            }
+
+            // Try sending as raw form data string WITHOUT URL encoding the JSON
+            const formDataString = `jData=${jDataString}`;
+            console.log('Sending request...');
+            console.log('Form data string:', formDataString);
+
+            const response = await axios.post(`${this.baseUrl}/QuickAuth`, formDataString, {
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'Accept': 'application/json'
+                },
+                timeout: 30000
+            });
+
+            console.log('Shoonya API response status:', response.status);
+            console.log('Shoonya API response:', response.data);
+
+            // Check for successful response
+            if (response.data && response.data.stat === 'Ok') {
                 this.sessionToken = response.data.susertoken;
-                this.userId = userId;
-                return { success: true, data: response.data };
+                this.userId = username;
+                
+                console.log('Shoonya login successful for user:', username);
+                return { success: true, message: 'Login successful' };
             } else {
-                return { success: false, error: response.data.emsg };
+                // Handle various error response formats
+                let errorMessage = 'Login failed';
+                
+                if (response.data) {
+                    if (response.data.emsg) {
+                        errorMessage = response.data.emsg;
+                    } else if (response.data.message) {
+                        errorMessage = response.data.message;
+                    } else if (typeof response.data === 'string') {
+                        errorMessage = response.data;
+                    } else {
+                        errorMessage = JSON.stringify(response.data);
+                    }
+                }
+                
+                console.error('Shoonya login failed:', errorMessage);
+                return { success: false, message: errorMessage };
             }
         } catch (error) {
-            return { success: false, error: error.message };
+            console.error('Shoonya login error:', error.message);
+            
+            if (error.response) {
+                console.error('HTTP Status:', error.response.status);
+                console.error('Response Headers:', error.response.headers);
+                console.error('Response Data:', error.response.data);
+                
+                let errorMessage = 'Login failed';
+                
+                if (error.response.data) {
+                    if (typeof error.response.data === 'string') {
+                        errorMessage = error.response.data;
+                    } else if (error.response.data.emsg) {
+                        errorMessage = error.response.data.emsg;
+                    } else if (error.response.data.message) {
+                        errorMessage = error.response.data.message;
+                    } else {
+                        errorMessage = JSON.stringify(error.response.data);
+                    }
+                }
+                
+                return { success: false, message: errorMessage };
+            } else if (error.request) {
+                console.error('No response received:', error.request);
+                return { success: false, message: 'Network error - no response from Shoonya server' };
+            } else {
+                console.error('Request setup error:', error.message);
+                return { success: false, message: `Request error: ${error.message}` };
+            }
         }
     }
 
-    // Get option chain
-    async getOptionChain(exchange, tradingsymbol, strikePrice, count = 10) {
-        try {
-            const data = {
-                uid: this.userId,
-                actid: this.userId,
-                exch: exchange,
-                tsym: tradingsymbol,
-                strprc: strikePrice.toString(),
-                cnt: count.toString()
-            };
-
-            const response = await axios.post(`${this.baseUrl}GetOptionChain`, data);
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching option chain:', error);
-            return null;
+    async getQuote(exchange, token) {
+        if (!this.sessionToken) {
+            throw new Error('Not logged in');
         }
-    }
 
-    // Get quotes
-    async getQuotes(exchange, token) {
         try {
-            const data = {
+            const params = {
                 uid: this.userId,
                 exch: exchange,
                 token: token
             };
 
-            const response = await axios.post(`${this.baseUrl}GetQuotes`, data);
-            return response.data;
+            const jDataString = JSON.stringify(params);
+            const formDataString = `jData=${jDataString}&jKey=${this.sessionToken}`;
+
+            const response = await axios.post(`${this.baseUrl}/GetQuotes`, formDataString, {
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded'
+                },
+                timeout: 10000
+            });
+
+            if (response.data && response.data.stat === 'Ok') {
+                return {
+                    lp: parseFloat(response.data.lp || 0), // Last price
+                    bp1: parseFloat(response.data.bp1 || 0), // Best bid price
+                    sp1: parseFloat(response.data.sp1 || 0), // Best ask price
+                    volume: parseInt(response.data.volume || 0),
+                    oi: parseInt(response.data.oi || 0), // Open interest
+                    token: response.data.token,
+                    tsym: response.data.tsym
+                };
+            } else {
+                console.error(`Quote error for token ${token}:`, response.data);
+                return null;
+            }
         } catch (error) {
-            console.error('Error fetching quotes:', error);
+            console.error(`Error getting quote for token ${token}:`, error.message);
             return null;
         }
     }
 
-    // Search instruments
     async searchInstruments(exchange, searchText) {
+        try {
+            const results = await this.searchScrip(exchange, searchText);
+            return {
+                stat: 'Ok',
+                values: results
+            };
+        } catch (error) {
+            return {
+                stat: 'Not_Ok',
+                emsg: error.message
+            };
+        }
+    }
+
+    async searchScrip(exchange, searchText) {
+        if (!this.sessionToken) {
+            throw new Error('Not logged in');
+        }
+
+        try {
+            const params = {
+                uid: this.userId,
+                exch: exchange,
+                stext: searchText
+            };
+
+            const jDataString = JSON.stringify(params);
+            const formDataString = `jData=${jDataString}&jKey=${this.sessionToken}`;
+
+            const response = await axios.post(`${this.baseUrl}/SearchScrip`, formDataString, {
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded'
+                },
+                timeout: 10000
+            });
+
+            if (response.data && response.data.stat === 'Ok') {
+                return response.data.values || [];
+            } else {
+                throw new Error(response.data?.emsg || 'Failed to search scrip');
+            }
+        } catch (error) {
+            console.error('Search scrip error:', error.message);
+            throw error;
+        }
+    }
+
+    async searchSymbols(exchange, searchText) {
+        if (!this.sessionToken) {
+            throw new Error('Not logged in');
+        }
+
         try {
             const data = {
                 uid: this.userId,
@@ -92,131 +240,131 @@ class ShoonyaAPI {
                 stext: searchText
             };
 
-            const response = await axios.post(`${this.baseUrl}SearchScrip`, data);
-            return response.data;
-        } catch (error) {
-            console.error('Error searching instruments:', error);
-            return null;
-        }
-    }
-
-    // Get time price series (historical data)
-    async getTimePriceSeries(exchange, token, startTime, endTime, interval = '1') {
-        try {
-            const data = {
-                uid: this.userId,
-                exch: exchange,
-                token: token,
-                st: startTime,
-                et: endTime,
-                intrv: interval
-            };
-
-            const response = await axios.post(`${this.baseUrl}TPSeries`, data);
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching time price series:', error);
-            return null;
-        }
-    }
-
-    // Connect to WebSocket for live data
-    connectWebSocket() {
-        return new Promise((resolve, reject) => {
-            if (!this.sessionToken) {
-                reject(new Error('Not logged in'));
-                return;
-            }
-
-            this.ws = new WebSocket('wss://api.shoonya.com/NorenWSTP/');
-            
-            this.ws.on('open', () => {
-                console.log('WebSocket connected');
-                // Send connection message
-                const connectMsg = {
-                    t: 'c',
-                    uid: this.userId,
-                    actid: this.userId,
-                    susertoken: this.sessionToken,
-                    source: 'API'
-                };
-                this.ws.send(JSON.stringify(connectMsg));
-                resolve();
-            });
-
-            this.ws.on('message', (data) => {
-                try {
-                    const message = JSON.parse(data);
-                    this.handleWebSocketMessage(message);
-                } catch (error) {
-                    console.error('Error parsing WebSocket message:', error);
+            const response = await axios.post(`${this.baseUrl}/SearchScrip`, data, {
+                headers: {
+                    'Authorization': `Bearer ${this.sessionToken}`,
+                    'Content-Type': 'application/json'
                 }
             });
 
-            this.ws.on('error', (error) => {
-                console.error('WebSocket error:', error);
-                reject(error);
-            });
-
-            this.ws.on('close', () => {
-                console.log('WebSocket disconnected');
-            });
-        });
-    }
-
-    // Handle WebSocket messages
-    handleWebSocketMessage(message) {
-        if (message.t === 'tk' || message.t === 'tf') {
-            // Price update
-            const token = message.tk;
-            if (this.callbacks[token]) {
-                this.callbacks[token](message);
+            if (response.data && response.data.stat === 'Ok') {
+                return response.data.values || [];
+            } else {
+                console.error('Search error:', response.data);
+                return [];
             }
+        } catch (error) {
+            console.error('Error searching symbols:', error.message);
+            return [];
         }
     }
 
-    // Subscribe to live data
-    subscribe(exchange, token, callback) {
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-            console.error('WebSocket not connected');
-            return false;
+    async getOptionChain(symbol, expiry) {
+        if (!this.sessionToken) {
+            throw new Error('Not logged in');
         }
 
-        this.callbacks[token] = callback;
+        try {
+            // Search for option symbols
+            const searchResults = await this.searchSymbols('NFO', symbol);
+            
+            // Filter by expiry and return call/put pairs
+            const options = searchResults.filter(item => 
+                item.tsym.includes(expiry) && 
+                (item.tsym.includes('CE') || item.tsym.includes('PE'))
+            );
+
+            return options;
+        } catch (error) {
+            console.error('Error getting option chain:', error.message);
+            return [];
+        }
+    }
+
+    async subscribe(symbols) {
+        // This is a placeholder for WebSocket subscription
+        // In a real implementation, you would establish a WebSocket connection
+        // and subscribe to real-time data feeds
+        console.log('Subscribing to symbols:', symbols);
         
-        const subscribeMsg = {
-            t: 't',
-            k: `${exchange}|${token}`
-        };
+        symbols.forEach(symbol => {
+            this.subscriptions.set(symbol, true);
+        });
         
-        this.ws.send(JSON.stringify(subscribeMsg));
         return true;
     }
 
-    // Unsubscribe from live data
-    unsubscribe(exchange, token) {
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-            return false;
-        }
-
-        delete this.callbacks[token];
+    async unsubscribe(symbols) {
+        console.log('Unsubscribing from symbols:', symbols);
         
-        const unsubscribeMsg = {
-            t: 'u',
-            k: `${exchange}|${token}`
-        };
+        symbols.forEach(symbol => {
+            this.subscriptions.delete(symbol);
+        });
         
-        this.ws.send(JSON.stringify(unsubscribeMsg));
         return true;
     }
 
-    // Close WebSocket connection
-    disconnect() {
-        if (this.ws) {
-            this.ws.close();
-            this.ws = null;
+    isSubscribed(symbol) {
+        return this.subscriptions.has(symbol);
+    }
+
+    async getPositions() {
+        if (!this.sessionToken) {
+            throw new Error('Not logged in');
         }
-        this.callbacks = {};
+
+        try {
+            const data = {
+                uid: this.userId,
+                actid: this.userId
+            };
+
+            const response = await axios.post(`${this.baseUrl}/PositionBook`, data, {
+                headers: {
+                    'Authorization': `Bearer ${this.sessionToken}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (response.data && response.data.stat === 'Ok') {
+                return response.data;
+            } else {
+                console.error('Positions error:', response.data);
+                return null;
+            }
+        } catch (error) {
+            console.error('Error getting positions:', error.message);
+            return null;
+        }
+    }
+
+    async logout() {
+        if (!this.sessionToken) {
+            return true;
+        }
+
+        try {
+            const data = {
+                uid: this.userId
+            };
+
+            await axios.post(`${this.baseUrl}/Logout`, data, {
+                headers: {
+                    'Authorization': `Bearer ${this.sessionToken}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            this.sessionToken = null;
+            this.userId = null;
+            this.subscriptions.clear();
+            
+            console.log('Logged out successfully');
+            return true;
+        } catch (error) {
+            console.error('Logout error:', error.message);
+            return false;
+        }
     }
 }
 

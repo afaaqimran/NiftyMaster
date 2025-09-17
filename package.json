@@ -8,18 +8,24 @@
     "dev": "nodemon server.js"
   },
   "dependencies": {
-    "express": "^4.18.2",
-    "socket.io": "^4.7.2",
     "axios": "^1.5.0",
-    "cors": "^2.8.5",
     "body-parser": "^1.20.2",
-    "ws": "^8.13.0",
-    "sha256": "^0.2.0"
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "sha256": "^0.2.0",
+    "socket.io": "^4.7.2",
+    "ws": "^8.13.0"
   },
   "devDependencies": {
     "nodemon": "^3.0.1"
   },
-  "keywords": ["nifty", "options", "open-interest", "trading", "shoonya"],
+  "keywords": [
+    "nifty",
+    "options",
+    "open-interest",
+    "trading",
+    "shoonya"
+  ],
   "author": "Afaaq Imran",
   "license": "MIT"
 }

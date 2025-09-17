@@ -3,8 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Nifty OI Tracker</title>
+    <title>NiftyMaster</title>
     <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
     <style>
         * {
             margin: 0;
@@ -34,6 +37,84 @@
             font-size: 2.5rem;
             margin-bottom: 10px;
             text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .tab-navigation {
+            margin-top: 20px;
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .tab-btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 25px;
+            background: rgba(255,255,255,0.2);
+            color: white;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+        }
+
+        .tab-btn:hover {
+            background: rgba(255,255,255,0.3);
+            transform: translateY(-2px);
+        }
+
+        .tab-btn.active {
+            background: linear-gradient(45deg, #FFD700, #FFA500);
+            color: #333;
+            font-weight: bold;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        .chart-container {
+            background: rgba(255,255,255,0.95);
+            border-radius: 15px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+            color: #222;
+        }
+
+        .chart-wrapper {
+            height: 400px;
+            position: relative;
+        }
+
+        .alert-controls {
+            margin-bottom: 15px;
+            display: flex;
+            gap: 10px;
+        }
+
+        .alert-item {
+            background: rgba(255, 193, 7, 0.2);
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+            color: #333;
+        }
+
+        .alert-item.spike {
+            background: rgba(220, 53, 69, 0.2);
+            border-left-color: #dc3545;
+        }
+
+        .lowest-premium {
+            background: rgba(40, 167, 69, 0.3) !important;
+            font-weight: bold;
         }
 
         .status-bar {
@@ -152,63 +233,168 @@
         }
 
         .oi-table {
-            background: rgba(255,255,255,0.1);
+            background: linear-gradient(135deg, rgba(255,255,255,0.95), rgba(255,255,255,0.9));
             border-radius: 15px;
             padding: 20px;
             overflow-x: auto;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+            border: 1px solid rgba(255,255,255,0.3);
+            backdrop-filter: blur(10px);
+            color: #222;
         }
 
         .oi-table h3 {
             text-align: center;
             margin-bottom: 15px;
             font-size: 1.3rem;
+            background: linear-gradient(45deg, #FFD700, #FFA500);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
         }
 
         table {
             width: 100%;
             border-collapse: collapse;
             font-size: 0.9rem;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+            background: rgba(255,255,255,0.98);
         }
 
         th, td {
-            padding: 8px;
+            padding: 10px 8px;
             text-align: center;
-            border-bottom: 1px solid rgba(255,255,255,0.2);
+            border-bottom: 1px solid rgba(0,0,0,0.1);
+            transition: all 0.3s ease;
+            color: #333;
+        }
+
+        tbody tr {
+            transition: all 0.3s ease;
+        }
+
+        tbody tr:hover {
+            background: rgba(255,255,255,0.1) !important;
+            transform: scale(1.02);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
         }
 
         th {
-            background: rgba(255,255,255,0.2);
+            background: linear-gradient(135deg, rgba(0,0,0,0.1), rgba(0,0,0,0.05));
             font-weight: 600;
             position: sticky;
             top: 0;
+            text-shadow: none;
+            border-bottom: 2px solid rgba(0,0,0,0.2);
+            color: #222;
         }
 
         .strike-atm {
-            background: rgba(255,255,0,0.3);
+            background: linear-gradient(135deg, rgba(255,193,7,0.7), rgba(255,235,59,0.6)) !important;
             font-weight: bold;
+            border: 2px solid rgba(255,193,7,0.8);
+            color: #b8860b !important;
+        }
+
+        .lowest-premium {
+            background: linear-gradient(135deg, rgba(76,175,80,0.7), rgba(139,195,74,0.6)) !important;
+            font-weight: bold;
+            border: 2px solid rgba(76,175,80,0.8);
+            color: #2e7d32 !important;
+        }
+
+        .chart-container {
+            background: linear-gradient(135deg, rgba(255,255,255,0.95), rgba(255,255,255,0.9));
+            border-radius: 15px;
+            padding: 20px;
+            margin-top: 20px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+            border: 1px solid rgba(255,255,255,0.3);
+            backdrop-filter: blur(10px);
+            color: #222;
+        }
+
+        .chart-container h3 {
+            text-align: center;
+            margin-bottom: 15px;
+            font-size: 1.3rem;
+            background: linear-gradient(45deg, #FFD700, #FFA500);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .chart-wrapper {
+            height: 400px;
+            position: relative;
         }
 
         .strike-itm {
-            background: rgba(0,255,0,0.2);
+            background: linear-gradient(135deg, rgba(76,175,80,0.6), rgba(129,199,132,0.5)) !important;
+            border: 1px solid rgba(76,175,80,0.6);
+            color: #2e7d32 !important;
         }
 
         .strike-otm {
-            background: rgba(255,0,0,0.2);
+            background: linear-gradient(135deg, rgba(244,67,54,0.6), rgba(239,154,154,0.5)) !important;
+            border: 1px solid rgba(244,67,54,0.6);
+            color: #c62828 !important;
         }
 
         .oi-change-positive {
-            color: #4CAF50;
+            color: #1B5E20 !important;
             font-weight: bold;
+            text-shadow: none;
         }
 
         .oi-change-negative {
-            color: #f44336;
+            color: #B71C1C !important;
             font-weight: bold;
+            text-shadow: none;
+        }
+
+        tbody tr:nth-child(even):not(.strike-atm):not(.strike-itm):not(.strike-otm) {
+            background: rgba(0,0,0,0.03) !important;
+        }
+
+        tbody tr:nth-child(odd):not(.strike-atm):not(.strike-itm):not(.strike-otm) {
+            background: rgba(255,255,255,0.8) !important;
+        }
+
+        /* Special styling for numeric cells */
+        td:not(:first-child) {
+            font-family: 'Courier New', monospace;
+            font-weight: 500;
+        }
+
+        /* Strike price column styling */
+        td:first-child {
+            font-weight: bold;
+            font-size: 1rem;
+        }
+
+        /* Volume and OI highlighting */
+        .high-volume {
+            background: linear-gradient(135deg, rgba(156,39,176,0.3), rgba(186,104,200,0.2));
+            border-radius: 4px;
+            padding: 4px;
+        }
+
+        .high-oi {
+            background: linear-gradient(135deg, rgba(63,81,181,0.3), rgba(121,134,203,0.2));
+            border-radius: 4px;
+            padding: 4px;
         }
 
         .oi-change-high {
-            background: rgba(255,0,0,0.3);
+            background: linear-gradient(135deg, rgba(255,87,34,0.4), rgba(255,152,0,0.3));
             animation: pulse 2s infinite;
+            border: 1px solid rgba(255,87,34,0.6);
+            border-radius: 4px;
         }
 
         @keyframes pulse {
@@ -261,35 +447,41 @@
 <body>
     <div class="container">
         <div class="header">
-            <h1>🎯 Nifty Options OI Tracker</h1>
-            <p>Real-time Open Interest Analysis with Shoonya API</p>
+            <h1>📊 NiftyMaster</h1>
+            <p>Real-time Open Interest Analysis & Straddle Tracking with Shoonya API</p>
+            <div class="tab-navigation">
+                <button class="tab-btn active" onclick="switchTab('oi-tracker')">OI Tracker</button>
+                <button class="tab-btn" onclick="switchTab('straddle-tracker')">Nifty Straddle</button>
+            </div>
         </div>
 
-        <div class="status-bar">
-            <div class="status-item">
-                <div class="status-label">Connection Status</div>
-                <div class="status-value" id="connectionStatus">Disconnected</div>
+        <!-- OI Tracker Tab -->
+        <div id="oi-tracker-tab" class="tab-content active">
+            <div class="status-bar">
+                <div class="status-item">
+                    <div class="status-label">Connection Status</div>
+                    <div class="status-value" id="connectionStatus">Disconnected</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">NIFTY Price</div>
+                    <div class="status-value" id="niftyPrice">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">ATM Strike</div>
+                    <div class="status-value" id="atmStrike">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Last Update</div>
+                    <div class="status-value" id="lastUpdate">--</div>
+                </div>
             </div>
-            <div class="status-item">
-                <div class="status-label">NIFTY Price</div>
-                <div class="status-value" id="niftyPrice">--</div>
-            </div>
-            <div class="status-item">
-                <div class="status-label">ATM Strike</div>
-                <div class="status-value" id="atmStrike">--</div>
-            </div>
-            <div class="status-item">
-                <div class="status-label">Last Update</div>
-                <div class="status-value" id="lastUpdate">--</div>
-            </div>
-        </div>
 
         <div class="login-section" id="loginSection">
             <h2>🔐 Shoonya API Login</h2>
             <div class="login-form">
                 <div class="form-group">
                     <label for="userId">User ID</label>
-                    <input type="text" id="userId" placeholder="Enter User ID">
+                    <input type="text" id="userId" value="FA156632" placeholder="Enter User ID">
                 </div>
                 <div class="form-group">
                     <label for="password">Password</label>
@@ -301,15 +493,15 @@
                 </div>
                 <div class="form-group">
                     <label for="vendorCode">Vendor Code</label>
-                    <input type="text" id="vendorCode" placeholder="Enter Vendor Code">
+                    <input type="text" id="vendorCode" value="FA156632_U" placeholder="Enter Vendor Code">
                 </div>
                 <div class="form-group">
                     <label for="apiSecret">API Secret</label>
-                    <input type="password" id="apiSecret" placeholder="Enter API Secret">
+                    <input type="password" id="apiSecret" value="11a7d10644e73ee8cc7e036fd8a3ac39" placeholder="Enter API Secret">
                 </div>
                 <div class="form-group">
                     <label for="imei">IMEI</label>
-                    <input type="text" id="imei" placeholder="Enter IMEI">
+                    <input type="text" id="imei" value="abc1234" placeholder="Enter IMEI">
                 </div>
             </div>
             <button class="btn btn-primary" onclick="login()">Login & Start Tracking</button>
@@ -391,8 +583,326 @@
         <div id="loadingSection" class="loading hidden">
             <p>🔄 Loading OI data...</p>
         </div>
+        </div>
+
+        <!-- Nifty Straddle Tab -->
+        <div id="straddle-tracker-tab" class="tab-content">
+            <div class="status-bar">
+                <div class="status-item">
+                    <div class="status-label">Connection Status</div>
+                    <div class="status-value" id="straddleConnectionStatus">Disconnected</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">NIFTY Spot</div>
+                    <div class="status-value" id="straddleNiftySpot">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Lowest Premium Strike</div>
+                    <div class="status-value" id="lowestPremiumStrike">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Lowest Premium</div>
+                    <div class="status-value" id="lowestPremium">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Current Expiry</div>
+                    <div class="status-value" id="currentExpiry">--</div>
+                </div>
+            </div>
+
+            <div class="login-section" id="straddleLoginSection">
+                <h2>🔐 Nifty Straddle Tracker</h2>
+                <p>Uses NiftyMaster authentication - Login through OI Tracker tab first</p>
+                <button class="btn btn-primary" onclick="startStraddleTracking()">Start Straddle Tracking</button>
+                <div id="straddleMessage"></div>
+            </div>
+
+            <!-- Premium Alerts Section -->
+            <div id="straddleAlertsSection" style="display: none;">
+                <div class="oi-table">
+                    <h3>🚨 Premium Spike Alerts</h3>
+                    <div class="alert-controls">
+                        <button class="btn btn-secondary" onclick="resetStraddleAlerts()">Reset Alerts</button>
+                        <button class="btn btn-secondary" onclick="clearAlertSuppression()">Clear Suppression</button>
+                    </div>
+                    <div style="margin: 10px 0; padding: 10px; background: #f0f8ff; border-radius: 5px;">
+                        <div><strong>📉 Day Low: <span id="dayLowValue">--</span></strong></div>
+                        <div><strong>📊 Current: <span id="currentValue">--</span></strong></div>
+                        <div><strong>📈 % Increase: <span id="percentIncrease">--</span></strong></div>
+                    </div>
+                    <div id="straddleAlertsList"></div>
+                </div>
+            </div>
+
+            <!-- Premium Chart -->
+            <div id="straddleChartSection" style="display: none;">
+                <!-- Expiry Selection -->
+                <div class="oi-table" style="margin-bottom: 20px;">
+                    <h3>📅 Expiry Selection</h3>
+                    <div style="margin-bottom: 15px;">
+                        <label for="straddleExpirySelect" style="margin-right: 10px; font-weight: bold;">Select Expiry:</label>
+                        <select id="straddleExpirySelect" onchange="changeStraddleExpiry()" style="padding: 8px 12px; font-size: 14px; border: 1px solid #ddd; border-radius: 4px; background: white;">
+                            <option value="">Select Expiry</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 20px;">
+                    <div class="chart-container">
+                        <h3>📈 Premium Chart</h3>
+                        <div style="margin-bottom: 10px;">
+                            <button class="btn btn-secondary" onclick="toggleDataPoints()">Toggle Points</button>
+                            <button class="btn btn-secondary" onclick="resetChartZoom()">Reset Zoom</button>
+                        </div>
+                        <div class="chart-wrapper">
+                            <canvas id="straddlePremiumChart"></canvas>
+                        </div>
+                    </div>
+                    
+                    <div class="oi-table">
+                        <h3>📊 Nifty Straddle Data</h3>
+                        <div style="overflow-x: auto;">
+                            <table id="straddleTable">
+                                <thead>
+                                    <tr>
+                                        <th>Strike</th>
+                                        <th>Straddle Premium</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="straddleTableBody">
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
+    <script>
+        // Tab switching functionality
+        function switchTab(tabName) {
+            // Hide all tab contents
+            document.querySelectorAll('.tab-content').forEach(tab => {
+                tab.classList.remove('active');
+            });
+            
+            // Remove active class from all tab buttons
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            
+            // Show selected tab content
+            document.getElementById(tabName + '-tab').classList.add('active');
+            
+            // Add active class to clicked button
+            event.target.classList.add('active');
+        }
+
+        // Straddle tracking variables
+        let straddleSocket = null;
+        let straddleChart = null;
+        let straddleData = [];
+        let straddleAlerts = [];
+
+        // Start straddle tracking
+        function startStraddleTracking() {
+            // Check if main login is done
+            if (!socket || !socket.connected) {
+                document.getElementById('straddleMessage').innerHTML = 
+                    '<div class="error">Please login through OI Tracker tab first!</div>';
+                return;
+            }
+
+            // Initialize straddle tracking
+            socket.emit('startStraddleTracking');
+            
+            document.getElementById('straddleMessage').innerHTML = 
+                '<div class="success">Starting Straddle Tracking...</div>';
+            
+            // Show sections
+            document.getElementById('straddleAlertsSection').style.display = 'block';
+            document.getElementById('straddleChartSection').style.display = 'block';
+            
+            // Initialize chart after sections are visible
+            setTimeout(initStraddleChart, 100);
+        }
+
+        // Initialize straddle chart
+        function initStraddleChart() {
+            const canvas = document.getElementById('straddlePremiumChart');
+            if (!canvas) {
+                console.error('Chart canvas not found!');
+                return;
+            }
+            
+            if (window.straddleChart) {
+                window.straddleChart.destroy();
+            }
+
+            const ctx = canvas.getContext('2d');
+            window.straddleChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    datasets: [{
+                        label: 'NIFTY Lowest Premium Straddle',
+                        data: [],
+                        borderColor: 'rgb(25, 25, 112)',
+                        backgroundColor: 'rgba(25, 25, 112, 0.2)',
+                        tension: 0.1,
+                        pointRadius: 5,
+                        pointHoverRadius: 7,
+                        showLine: true,
+                        fill: false
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    elements: {
+                        point: {
+                            radius: 5,
+                            hoverRadius: 7
+                        }
+                    },
+                    scales: {
+                        x: {
+                            type: 'time',
+                            time: { unit: 'minute' }
+                        },
+                        y: { 
+                            beginAtZero: false,
+                            ticks: {
+                                callback: function(value) {
+                                    return value.toFixed(2);
+                                }
+                            }
+                        }
+                    },
+                    plugins: {
+                        zoom: {
+                            zoom: {
+                                wheel: {
+                                    enabled: true,
+                                },
+                                pinch: {
+                                    enabled: true
+                                },
+                                mode: 'x',
+                            },
+                            pan: {
+                                enabled: true,
+                                mode: 'x',
+                            }
+                        }
+                    }
+                }
+            });
+            console.log('Chart initialized');
+        }
+
+        // Toggle datapoints visibility
+        function toggleDataPoints() {
+            if (window.straddleChart) {
+                const dataset = window.straddleChart.data.datasets[0];
+                dataset.pointRadius = dataset.pointRadius === 0 ? 3 : 0;
+                dataset.pointHoverRadius = dataset.pointHoverRadius === 0 ? 5 : 0;
+                window.straddleChart.update();
+            }
+        }
+
+        // Reset chart zoom
+        function resetChartZoom() {
+            if (window.straddleChart) {
+                window.straddleChart.resetZoom();
+            }
+        }
+
+        // Change straddle expiry
+        function changeStraddleExpiry() {
+            const expiry = document.getElementById('straddleExpirySelect').value;
+            if (expiry) {
+                socket.emit('changeStraddleExpiry', { expiryDate: expiry });
+            }
+        }
+
+        // Reset straddle alerts
+        function resetStraddleAlerts() {
+            socket.emit('resetStraddleAlerts');
+            document.getElementById('straddleAlertsList').innerHTML = '<div class="success">Alerts reset successfully!</div>';
+        }
+
+        // Clear alert suppression
+        function clearAlertSuppression() {
+            socket.emit('clearAlertSuppression');
+            document.getElementById('straddleAlertsList').innerHTML = '<div class="success">Alert suppression cleared!</div>';
+        }
+
+        // Update straddle table
+        function updateStraddleTable(data) {
+            const tbody = document.getElementById('straddleTableBody');
+            tbody.innerHTML = '';
+            
+            data.forEach(item => {
+                const row = document.createElement('tr');
+                if (item.isLowestPremium) {
+                    row.classList.add('lowest-premium');
+                }
+                
+                row.innerHTML = `
+                    <td>${item.strike}</td>
+                    <td>₹${item.call_ltp.toFixed(2)}</td>
+                    <td>₹${item.put_ltp.toFixed(2)}</td>
+                    <td>₹${item.straddle_premium.toFixed(2)}</td>
+                    <td>${item.isLowestPremium ? '🎯 Lowest' : ''}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        // Update straddle alerts
+        function updateStraddleAlerts(alerts) {
+            const alertsList = document.getElementById('straddleAlertsList');
+            alertsList.innerHTML = '';
+            
+            alerts.forEach(alert => {
+                const alertDiv = document.createElement('div');
+                alertDiv.classList.add('alert-item', 'spike');
+                alertDiv.innerHTML = `
+                    <strong>${alert.message}</strong><br>
+                    Strike: ${alert.strike} | Current: ${alert.details.current} | 
+                    Day Low: ${alert.details.dayLow} | Increase: +${alert.percentageIncrease.toFixed(2)}%<br>
+                    <small>${new Date(alert.timestamp).toLocaleTimeString()}</small>
+                `;
+                alertsList.appendChild(alertDiv);
+            });
+        }
+
+        // Update straddle chart
+        function updateStraddleChart(data) {
+            console.log('updateStraddleChart called with data:', data);
+            
+            if (!window.straddleChart) {
+                console.log('Chart not initialized, initializing now...');
+                initStraddleChart();
+                // Try again after initialization
+                setTimeout(() => updateStraddleChart(data), 1000);
+                return;
+            }
+            
+            if (data && data.length > 0) {
+                console.log(`Updating chart with ${data.length} data points`);
+                window.straddleChart.data.datasets[0].data = data.map(point => ({
+                    x: new Date(point.time),
+                    y: point.price
+                }));
+                window.straddleChart.update('none');
+                console.log('Chart updated successfully');
+            } else {
+                console.log('No data to update chart with');
+            }
+        }
+    </script>
     <script src="app.js"></script>
 </body>
 </html>
